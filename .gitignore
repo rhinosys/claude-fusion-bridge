@@ -1,0 +1,23 @@
+# Runtime folders — these get populated when ClaudeBridge runs
+queue/*
+done/*
+logs/*
+!queue/.gitkeep
+!done/.gitkeep
+!logs/.gitkeep
+
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Editors
+.vscode/
+.idea/
+*.swp
+
+# OS
+Thumbs.db

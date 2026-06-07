@@ -1,0 +1,13 @@
+{
+    "autodeskProduct": "Fusion360",
+    "type": "addin",
+    "id": "ClaudeBridge_AutoRunner_v1",
+    "author": "Claude",
+    "description": {
+        "default": "Watches a queue folder for Python scripts and executes them in the Fusion context."
+    },
+    "version": "1.0.0",
+    "runOnStartup": true,
+    "supportedOS": "mac|windows",
+    "editEnabled": true
+}

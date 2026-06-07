@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""
+claude-fusion - CLI to run a Fusion 360 Python script via the ClaudeBridge AddIn.
+
+Usage:
+    claude-fusion script.py            # run a file
+    cat script.py | claude-fusion -    # run from stdin
+    claude-fusion --no-wait script.py  # fire and forget
+
+Writes the script into the queue folder; the running AddIn picks it up within ~0.5s.
+Then polls the corresponding log file and prints stdout/stderr.
+
+Exit codes: 0 on success, 1 on script error, 2 on timeout.
+"""
+import sys
+import os
+import json
+import time
+import uuid
+import argparse
+from pathlib import Path
+
+# Default queue/log location - the same path as configured in ClaudeBridge.py
+DEFAULT_BRIDGE_ROOT = Path.home() / "Documents" / "Claude" / "Projects" / "RAck Blade Turing PI2" / "FusionBridge"
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("script", nargs="?", help="Path to .py file. Use - to read stdin.")
+    ap.add_argument("--bridge-root", default=str(DEFAULT_BRIDGE_ROOT),
+                    help="Bridge root folder (default: %(default)s)")
+    ap.add_argument("--timeout", type=float, default=120.0,
+                    help="Seconds to wait for log (default: 120)")
+    ap.add_argument("--no-wait", action="store_true",
+                    help="Submit script and return immediately")
+    ap.add_argument("--name", help="Override the generated script id (useful for naming)")
+    args = ap.parse_args()
+
+    bridge_root = Path(args.bridge_root)
+    queue_dir = bridge_root / "queue"
+    logs_dir = bridge_root / "logs"
+    queue_dir.mkdir(parents=True, exist_ok=True)
+    logs_dir.mkdir(parents=True, exist_ok=True)
+
+    # Read code
+    if args.script in (None, "-"):
+        code = sys.stdin.read()
+    else:
+        path = Path(args.script)
+        if not path.exists():
+            print(f"error: file not found: {path}", file=sys.stderr)
+            return 2
+        code = path.read_text()
+
+    if not code.strip():
+        print("error: empty script", file=sys.stderr)
+        return 2
+
+    # Build a unique script id
+    script_id = args.name or f"cli_{int(time.time())}_{uuid.uuid4().hex[:6]}"
+    script_path = queue_dir / f"{script_id}.py"
+    log_path = logs_dir / f"{script_id}.json"
+
+    # Drop into queue
+    script_path.write_text(code)
+
+    if args.no_wait:
+        print(f"submitted: {script_id}")
+        return 0
+
+    # Wait for the log to appear
+    start = time.time()
+    poll_interval = 0.15
+    while time.time() - start < args.timeout:
+        if log_path.exists():
+            # Tiny sleep so the write completes if it's mid-flush
+            time.sleep(0.03)
+            try:
+                result = json.loads(log_path.read_text())
+            except Exception as e:
+                print(f"error: could not parse log: {e}", file=sys.stderr)
+                return 2
+
+            if result.get("stdout"):
+                sys.stdout.write(result["stdout"])
+                if not result["stdout"].endswith("\n"):
+                    sys.stdout.write("\n")
+            if result.get("stderr"):
+                sys.stderr.write(result["stderr"])
+                if not result["stderr"].endswith("\n"):
+                    sys.stderr.write("\n")
+
+            return 0 if result.get("success") else 1
+
+        time.sleep(poll_interval)
+
+    print(f"timeout: no log after {args.timeout}s (looked for {log_path})", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
